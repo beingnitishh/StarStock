@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, type ReactNode } from "react";
-import { isReadOnlyRole, type SessionUser } from "@/lib/types";
+import { canEditSku, isReadOnlyRole, type SessionUser } from "@/lib/types";
 
 /**
  * Makes the signed-in user available to every client component below the app
@@ -31,4 +31,13 @@ export function useSession(): SessionUser | null {
 export function useCanWrite(): boolean {
   const user = useSession();
   return user ? !isReadOnlyRole(user.role) : false;
+}
+
+/**
+ * Whether the current account may change a product's SKU — Admin and Stock
+ * Head only. Fails closed: without a session we assume no permission.
+ */
+export function useCanEditSku(): boolean {
+  const user = useSession();
+  return user ? canEditSku(user.role) : false;
 }

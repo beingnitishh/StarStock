@@ -14,6 +14,9 @@ const noFramingHeaders = [
 
 const nextConfig: NextConfig = {
   async headers() {
+    // Development previews (e.g. Arena's live preview) render the app inside
+    // an iframe, which DENY would block. Production keeps full protection.
+    if (process.env.NODE_ENV !== "production") return [];
     return [
       { source: "/oauth/:path*", headers: noFramingHeaders },
       { source: "/login", headers: noFramingHeaders },

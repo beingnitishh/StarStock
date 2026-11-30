@@ -5,6 +5,8 @@
  * - admin      full access, including user management
  * - stock_head / stock_boy   day-to-day stock operations
  * - member     read-only: may only view stock levels and download reports
+ *
+ * Changing a product's SKU is reserved for admin and stock_head.
  */
 
 export type Role = "admin" | "stock_head" | "stock_boy" | "member";
@@ -21,7 +23,7 @@ export const ROLE_LABELS: Record<Role, string> = {
 export const ROLE_DESCRIPTIONS: Record<Role, string> = {
   admin: "Full access, including user management.",
   stock_head:
-    "Products, inbound/outbound, transfers, adjustments and Excel export.",
+    "Products (including SKU changes), inbound/outbound, transfers, adjustments and Excel export.",
   stock_boy:
     "Products, inbound/outbound, transfers, adjustments and Excel export.",
   member:
@@ -36,4 +38,12 @@ export function isReadOnlyRole(role: Role): boolean {
 /** True for roles that are allowed to record stock movements and edits. */
 export function canWriteStock(role: Role): boolean {
   return !isReadOnlyRole(role);
+}
+
+/**
+ * Changing a product's SKU rewrites its identity, so it is restricted to
+ * Admin and Stock Head. Other writers may still edit the remaining fields.
+ */
+export function canEditSku(role: Role): boolean {
+  return role === "admin" || role === "stock_head";
 }
