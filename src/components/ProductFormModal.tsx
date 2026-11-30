@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Button, Field, Input, Modal, ProductThumb, Select, Spinner, useToast } from "./ui";
 import { Icon } from "./icons";
+import { useCanEditSku } from "./session";
 import { prepareProductImage } from "@/lib/image-client";
 import { IMAGE_ACCEPT } from "@/lib/images";
 import type { ProductRow, Warehouse } from "@/lib/types";
@@ -21,6 +22,10 @@ export function ProductFormModal({
   editing?: ProductRow | null;
 }) {
   const toast = useToast();
+  // Anyone who can list a product picks its SKU; changing an existing SKU is
+  // reserved for Admin and Stock Head (enforced again by the API).
+  const canEditSku = useCanEditSku();
+  const skuLocked = !!editing && !canEditSku;
   const [sku, setSku] = useState("");
   const [name, setName] = useState("");
   const [imageUrl, setImageUrl] = useState("");
@@ -86,6 +91,9 @@ export function ProductFormModal({
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
             name,
+            // Only Admin and Stock Head may rename the SKU, and only when it
+            // actually changed — everyone else edits the remaining fields.
+            ...(!skuLocked && sku.trim() !== editing.sku ? { sku: sku.trim() } : {}),
             // Only send the photo when it actually changed — re-sending the
             // existing preview URL would be a pointless round trip.
             ...(imageTouched ? { imageUrl } : {}),
@@ -136,7 +144,9 @@ export function ProductFormModal({
       title={editing ? "Edit product" : "List a product"}
       subtitle={
         editing
-          ? "SKU is the permanent identifier and cannot be changed."
+          ? skuLocked
+            ? "SKU is the permanent identifier and cannot be changed."
+            : "Changing the SKU keeps all stock and history attached to this product."
           : "Opening stock becomes the product's current stock."
       }
       width="max-w-xl"
@@ -176,13 +186,13 @@ export function ProductFormModal({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <Field label="SKU" required hint={editing ? "read-only" : "unique identifier"}>
+          <Field label="SKU" required hint={skuLocked ? "read-only" : "unique identifier"}>
             <Input
               ref={skuInputRef}
               value={sku}
               onChange={(e) => setSku(e.target.value.toUpperCase())}
               placeholder="e.g. BTL-750"
-              disabled={!!editing}
+              disabled={skuLocked}
               className="font-mono uppercase disabled:bg-surface disabled:text-ink-soft"
               maxLength={60}
             />

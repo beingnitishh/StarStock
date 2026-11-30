@@ -7,6 +7,7 @@ import { sessions, users } from "@/db/schema";
 import type { Role } from "./roles";
 
 export {
+  canEditSku,
   canWriteStock,
   isReadOnlyRole,
   ROLE_DESCRIPTIONS,

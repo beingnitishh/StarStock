@@ -13,6 +13,7 @@ import { checkImageUrl } from "@/lib/images";
 import { applyProductImage, isOwnStoredImageUrl } from "@/lib/product-images";
 import { deleteProducts } from "@/lib/products";
 import { fetchProductRow, fetchTransactionRows } from "@/lib/query";
+import { canEditSku } from "@/lib/roles";
 import { MAX_STOCK_PIECES } from "@/lib/units";
 
 export const dynamic = "force-dynamic";
@@ -36,19 +37,49 @@ export async function GET(_req: Request, ctx: Ctx) {
 
 export async function PATCH(req: Request, ctx: Ctx) {
   try {
-    await requireWriter();
+    const user = await requireWriter();
     const { id: rawId } = await ctx.params;
     const id = Number(rawId);
     if (!Number.isInteger(id)) throw new HttpError(400, "Invalid product id.");
     const body = await readJson(req);
 
     const updates: {
+      sku?: string;
       name?: string;
       imageUrl?: string;
       cartonContains?: number;
       stockUnit?: "piece" | "carton";
     } = {};
     let imageChanged = false;
+
+    if (body.sku !== undefined) {
+      // The SKU is the product's identity: only Admin and Stock Head may
+      // change it, even though other writers can edit the remaining fields.
+      if (!canEditSku(user.role)) {
+        throw new HttpError(403, "Only Admin and Stock Head can change a product's SKU.");
+      }
+      const sku = String(body.sku).trim();
+      if (!sku || sku.length > 60) {
+        throw new HttpError(400, "SKU is required (max 60 characters).");
+      }
+      const currentRows = await db
+        .select({ sku: products.sku })
+        .from(products)
+        .where(eq(products.id, id))
+        .limit(1);
+      if (!currentRows[0]) throw new HttpError(404, "Product not found.");
+      if (sku !== currentRows[0].sku) {
+        const existing = await db
+          .select({ id: products.id })
+          .from(products)
+          .where(eq(products.sku, sku))
+          .limit(1);
+        if (existing.length > 0) {
+          throw new HttpError(409, `A product with SKU "${sku}" already exists.`);
+        }
+        updates.sku = sku;
+      }
+    }
 
     if (body.name !== undefined) {
       updates.name = String(body.name).trim().slice(0, 120);
@@ -149,15 +180,30 @@ export async function PATCH(req: Request, ctx: Ctx) {
         }
       }
 
-      const [row] = await tx
-        .update(products)
-        .set(updates)
-        .where(eq(products.id, id))
-        .returning({ id: products.id, imageUrl: products.imageUrl });
+      let row: { id: number; imageUrl: string } | undefined;
+      try {
+        [row] = await tx
+          .update(products)
+          .set(updates)
+          .where(eq(products.id, id))
+          .returning({ id: products.id, imageUrl: products.imageUrl });
+      } catch (error) {
+        // A concurrent registration or rename can claim the SKU after the
+        // pre-check; the unique constraint remains the final guard.
+        if (updates.sku !== undefined && (error as { code?: string } | null)?.code === "23505") {
+          throw new HttpError(409, `A product with SKU "${updates.sku}" already exists.`);
+        }
+        throw error;
+      }
       if (!row) throw new HttpError(404, "Product not found.");
       return row;
     });
-    return Response.json({ ok: true, imageChanged, imageUrl: updated.imageUrl });
+    return Response.json({
+      ok: true,
+      imageChanged,
+      imageUrl: updated.imageUrl,
+      ...(updates.sku !== undefined ? { sku: updates.sku } : {}),
+    });
   } catch (e) {
     return errResponse(e);
   }

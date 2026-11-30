@@ -2,6 +2,7 @@ import type { Role } from "./roles";
 import type { ApplicationSource } from "./source-app";
 
 export {
+  canEditSku,
   canWriteStock,
   isReadOnlyRole,
   ROLE_DESCRIPTIONS,
